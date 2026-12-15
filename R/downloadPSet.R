@@ -22,11 +22,8 @@
 #' @export
 #' @import jsonlite
 availablePSets <- function(canonical = TRUE) {
-  if (canonical) {
-    avail.psets <- fromJSON("https://www.orcestra.ca/api/pset/canonical")
-  } else {
-    avail.psets <- fromJSON("https://www.orcestra.ca/api/pset/available")
-  }
+  endpoint <- if (canonical) "canonical" else "available"
+  avail.psets <- .fetchPSetCatalog(endpoint)
 
   pSetTable <- data.frame(
     "Dataset Name" = avail.psets$dataset$name,
@@ -40,6 +37,10 @@ availablePSets <- function(canonical = TRUE) {
   )
 
   return(pSetTable)
+}
+
+.fetchPSetCatalog <- function(endpoint) {
+  jsonlite::fromJSON(paste0("https://www.orcestra.ca/api/pset/", endpoint))
 }
 
 #' Download a PharmacoSet object

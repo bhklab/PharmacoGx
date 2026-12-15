@@ -37,8 +37,7 @@ the controls be kept in the dataset? Defaults to true.}
 A PharmacoSet with only the selected drugs and cells
 }
 \description{
-This is the preferred method of subsetting a legacy monotherapy
-PharmacoSet. This function allows
+Subset a PharmacoSet by drug and cell identifiers. This function allows
 abstraction of the data to the level of biologically relevant objects: drugs
 and cells. The function will automatically go through all of the
 combined data in the PharmacoSet and ensure only the requested drugs
@@ -48,9 +47,9 @@ to keep track of all the metadata conventions between different datasets.
 }
 \details{
 For PSets that store treatment responses in a LongTable or
-TreatmentResponseExperiment, this method does not support subsetting the
-treatment-response data. In particular, it does not define how to select
-drug pairs. To inspect recorded combination profiles or observed wells,
+TreatmentResponseExperiment, cell filtering and monotherapy drug filtering
+use native indexing. Combination drug selection, explicit empty selections,
+and experiment-level selection are not supported. To inspect recorded combination profiles or observed wells,
 inspect the stored names with \code{CoreGx::assayNames(treatmentResponse(object))}.
 For example, use \code{CoreGx::assay(treatmentResponse(object), "raw", key = FALSE)}
 if the object stores observed wells in a \code{raw} assay. Filter the returned
