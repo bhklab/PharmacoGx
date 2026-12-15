@@ -176,12 +176,15 @@ jobs:
         shell: bash
         run: echo "R_BIOC_MIRROR=https://bioconductor.org" >> "$GITHUB_ENV"
 
+      # BiocParallel currently vendors Boost 1.87 headers that are incompatible
+      # with BH 1.93 when built from source on Linux.
       - name: Install package dependencies
         uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          cache-version: 2
+          cache-version: 3
           extra-packages: |
             any::rcmdcheck
+            ${{ runner.os == 'Linux' && 'url::https://cran.r-project.org/src/contrib/Archive/BH/BH_1.87.0-1.tar.gz' || '' }}
             ${{ matrix.config.id == 'linux-devel' && 'github::bhklab/CoreGx@devel' || '' }}
           needs: check
 
