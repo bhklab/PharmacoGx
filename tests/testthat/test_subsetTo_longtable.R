@@ -165,3 +165,108 @@ test_that("drug-only and unfiltered calls retain molecular samples", {
     CoreGx::assay(treatmentResponse(pset), "profiles", key = FALSE)
   )
 })
+
+test_that("mapped cell intersections preserve molecular groups and response IDs", {
+  with_rna <- function(i) {
+    p <- build_longtable_subset_pset()
+    mae <- molecularProfilesSlot(p)
+    MultiAssayExperiment::experiments(mae) <- MultiAssayExperiment::ExperimentList(
+      list(rna = mae[[1]][, i])
+    )
+    molecularProfilesSlot(p) <- mae
+    p
+  }
+  sets <- list(a = with_rna(1L), b = with_rna(2L))
+  identity <- c(cell1 = "cell1", cell2 = "cell2")
+  result <- intersectPSet(
+    sets, "cell.lines",
+    idMaps = list(a = list(samples = identity), b = list(samples = identity))
+  )
+  for (p in result) {
+    expect_identical(sampleNames(p), c("cell1", "cell2"))
+    expect_equal(nrow(MultiAssayExperiment::sampleMap(molecularProfilesSlot(p))), 0)
+    expect_setequal(
+      CoreGx::assay(treatmentResponse(p), "profiles", key = FALSE)$sampleid,
+      c("cell1", "cell2")
+    )
+  }
+  result <- intersectPSet(
+    sets, "cell.lines",
+    idMaps = list(
+      a = list(samples = c(cell1 = "shared1", cell2 = "shared2")),
+      b = list(samples = c(cell2 = "shared1", cell1 = "shared2"))
+    )
+  )
+  expect_identical(
+    as.character(MultiAssayExperiment::sampleMap(molecularProfilesSlot(result$a))$primary),
+    "cell1"
+  )
+  expect_identical(
+    as.character(MultiAssayExperiment::sampleMap(molecularProfilesSlot(result$b))$primary),
+    "cell2"
+  )
+})
+
+test_that("retained missing response records keep their identifiers", {
+  p <- build_longtable_subset_pset()
+  ti <- treatmentInfo(p)
+  ti <- ti[c("drugA", "drugB", "drugB"), , drop = FALSE]
+  rownames(ti) <- c("drugA", "drugB", "drugC")
+  treatmentInfo(p) <- ti
+  si <- sampleInfo(p)
+  si["cell3", "tissueid"] <- "t3"
+  sampleInfo(p) <- si
+  tr <- treatmentResponse(p)
+  S4Vectors::metadata(tr)$sensitivityInfo_NA <- data.frame(
+    treatmentid = c("drugC", "drugA"), sampleid = c("cell1", "cell3")
+  )
+  treatmentResponse(p) <- tr
+  retained <- subsetTo(p, cells = "cell1")
+  expect_setequal(treatmentNames(retained), c("drugA", "drugB", "drugC"))
+  expect_identical(
+    S4Vectors::metadata(treatmentResponse(retained))$sensitivityInfo_NA$treatmentid,
+    "drugC"
+  )
+  drug_only <- subsetTo(p, drugs = "drugA")
+  expect_setequal(sampleNames(drug_only), c("cell1", "cell2", "cell3"))
+  expect_identical(
+    S4Vectors::metadata(treatmentResponse(drug_only))$sensitivityInfo_NA$sampleid,
+    "cell3"
+  )
+  filtered <- subsetTo(p, cells = "cell1", drugs = "drugA")
+  expect_identical(treatmentNames(filtered), "drugA")
+  expect_equal(
+    nrow(S4Vectors::metadata(treatmentResponse(filtered))$sensitivityInfo_NA),
+    0
+  )
+})
+
+test_that("both-type PSets never keep drug-only columns for an unmatched cell", {
+  p <- build_longtable_subset_pset()
+  datasetType(p) <- "both"
+  pertNumber(p) <- array(
+    1L, dim = c(2L, 2L, 1L),
+    dimnames = list(sampleNames(p), treatmentNames(p), "rna")
+  )
+  mae <- molecularProfilesSlot(p)
+  se <- mae[[1]][, 1L]
+  SummarizedExperiment::colData(se)$treatmentid <- "drugA"
+  MultiAssayExperiment::experiments(mae) <- MultiAssayExperiment::ExperimentList(
+    list(rna = se)
+  )
+  molecularProfilesSlot(p) <- mae
+
+  absent <- subsetTo(p, cells = "cell2", drugs = "drugA")
+  expect_identical(sampleNames(absent), "cell2")
+  expect_equal(nrow(MultiAssayExperiment::sampleMap(molecularProfilesSlot(absent))), 0)
+  expect_equal(
+    CoreGx::assay(treatmentResponse(absent), "profiles", key = FALSE)$SCORE,
+    2
+  )
+
+  present <- subsetTo(p, cells = "cell1", drugs = "drugA")
+  expect_identical(
+    as.character(MultiAssayExperiment::sampleMap(molecularProfilesSlot(present))$primary),
+    "cell1"
+  )
+})

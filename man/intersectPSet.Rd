@@ -43,7 +43,9 @@ concentrations}
 entry contains named character vectors in \code{samples} and/or
 \code{treatments}: names are native PSet IDs and values are verified shared
 IDs. With maps, \code{cells} and \code{drugs} filter shared IDs. Returned PSets
-retain their native IDs. Only non-strict identifier matching is supported.}
+retain their native IDs. Molecular samples are matched by biological group
+separately from the public sample list. Only non-strict identifier matching
+is supported.}
 }
 \value{
 A \code{list} of pSets, contatining only the intersection

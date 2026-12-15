@@ -41,7 +41,9 @@
 #'   entry contains named character vectors in `samples` and/or `treatments`:
 #'   names are native PSet IDs, and values are verified shared IDs. When
 #'   using maps, `cells` and `drugs` filter shared IDs. Returned PSets
-#'   retain their original IDs. Only non-strict identifier matching is supported.
+#'   retain their original IDs. Molecular samples are matched by biological
+#'   group separately from the public sample list. Only non-strict identifier
+#'   matching is supported.
 #'
 #' @return A \code{list} of pSets, contatining only the intersection
 #'
@@ -243,19 +245,9 @@ intersectPSet <- function(
       )
     }
     if ("cell.lines" %in% intersectOn) {
-      molecularExperiments <- function(pSet) {
-        profiles <- molecularProfilesSlot(pSet)
-        if (methods::is(profiles, "MultiAssayExperiment")) {
-          profiles <- MultiAssayExperiment::experiments(profiles)
-        }
-        stats::setNames(
-          lapply(seq_along(profiles), function(i) profiles[[i]]),
-          names(profiles)
-        )
-      }
       molecular.types <- NULL
       for (pSet in pSets) {
-        for (SE in molecularExperiments(pSet)) {
+        for (SE in .molecularExperiments(pSet)) {
           molecular.types <- union(
             molecular.types,
             .molecularAnnotationGroup(S4Vectors::metadata(SE)$annotation)
@@ -267,8 +259,8 @@ intersectPSet <- function(
         if (strictIntersect) {
           common.molecular.cells[[molecular.type]] <-
             .intersectList(lapply(pSets, function(pSet) {
-              SEs <- names(molecularExperiments(pSet))[vapply(
-                molecularExperiments(pSet),
+              SEs <- names(.molecularExperiments(pSet))[vapply(
+                .molecularExperiments(pSet),
                 function(SE) {
                   identical(
                     molecular.type,
@@ -282,7 +274,7 @@ intersectPSet <- function(
               if (length(SEs) > 0) {
                 return(.intersectList(lapply(SEs, function(SE) {
                   intersect(
-                    colData(molecularExperiments(pSet)[[SE]])$sampleid,
+                    colData(.molecularExperiments(pSet)[[SE]])$sampleid,
                     common.cells
                   )
                 })))
@@ -291,8 +283,8 @@ intersectPSet <- function(
         } else {
           common.molecular.cells[[molecular.type]] <-
             .intersectList(lapply(pSets, function(pSet) {
-              SEs <- names(molecularExperiments(pSet))[vapply(
-                molecularExperiments(pSet),
+              SEs <- names(.molecularExperiments(pSet))[vapply(
+                .molecularExperiments(pSet),
                 function(SE) {
                   identical(
                     molecular.type,
@@ -305,7 +297,7 @@ intersectPSet <- function(
               )]
               return(CoreGx::.unionList(lapply(SEs, function(SE) {
                 intersect(
-                  SummarizedExperiment::colData(molecularExperiments(pSet)[[
+                  SummarizedExperiment::colData(.molecularExperiments(pSet)[[
                     SE
                   ]])$sampleid,
                   common.cells
@@ -349,6 +341,18 @@ intersectPSet <- function(
 }
 
 
+# Normalize legacy lists and MultiAssayExperiment containers for iteration.
+.molecularExperiments <- function(pSet) {
+  profiles <- molecularProfilesSlot(pSet)
+  if (methods::is(profiles, "MultiAssayExperiment")) {
+    profiles <- MultiAssayExperiment::experiments(profiles)
+  }
+  stats::setNames(
+    lapply(seq_along(profiles), function(i) profiles[[i]]),
+    names(profiles)
+  )
+}
+
 # Match identity without rekeying source records or guessing from display names.
 .intersectMappedPSets <- function(pSets, idMaps, intersectOn, cells, drugs) {
   ids <- names(pSets)
@@ -385,10 +389,34 @@ intersectPSet <- function(
   drug_ids <- if ("drugs" %in% intersectOn) {
     select("treatments", treatmentNames, drugs)
   } else rep(list(NULL), length(ids))
-  stats::setNames(Map(function(pset, sample, drug) {
+  molecular_ids <- rep(list(NULL), length(ids))
+  if ("cell.lines" %in% intersectOn) {
+    by_group <- Map(function(pset, map, sample) {
+      groups <- list()
+      for (profile in .molecularExperiments(pset)) {
+        group <- .molecularAnnotationGroup(S4Vectors::metadata(profile)$annotation)
+        if (length(group) != 1L || is.na(group)) next
+        native <- intersect(
+          SummarizedExperiment::colData(profile)[["sampleid"]],
+          sample
+        )
+        groups[[group]] <- union(groups[[group]], unname(map[native]))
+      }
+      groups
+    }, pSets, lapply(idMaps, "[[", "samples"), sample_ids)
+    groups <- Reduce(union, lapply(by_group, names))
+    shared <- stats::setNames(lapply(groups, function(group) {
+      .intersectList(lapply(by_group, function(x) x[[group]]))
+    }), groups)
+    molecular_ids <- lapply(idMaps, function(m) {
+      lapply(shared, function(v) names(m$samples)[match(v, m$samples)])
+    })
+  }
+  stats::setNames(Map(function(pset, sample, drug, molecular) {
     args <- list(object = pset)
     if (!is.null(sample)) args$cells <- sample
     if (!is.null(drug)) args$drugs <- drug
+    if (length(molecular)) args$molecular.data.cells <- molecular
     do.call(subsetTo, args)
-  }, pSets, sample_ids, drug_ids), ids)
+  }, pSets, sample_ids, drug_ids, molecular_ids), ids)
 }

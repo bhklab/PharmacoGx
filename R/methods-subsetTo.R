@@ -202,7 +202,12 @@ setMethod(
           }
         }
       }
-      if (allow.empty.cells && length(cells) == 0) {
+      if (
+        (has_override || (is_longtable && length(cells))) &&
+          !length(cell_line_index)
+      ) {
+        column_indices <- integer(0)
+      } else if (allow.empty.cells && length(cells) == 0) {
         column_indices <- integer(0)
       } else if (allow.empty.drugs && length(drugs) == 0) {
         column_indices <- integer(0)
@@ -217,15 +222,6 @@ setMethod(
         }
         if (length(cell_line_index) != 0) column_indices <- cell_line_index
       }
-      # NEW: for sensitivity-only LongTable PSets, zero matching molecular
-      # columns must remain zero, rather than falling back to all columns.
-      if (
-        is_longtable &&
-          datasetType(object) == "sensitivity" &&
-          (length(cells) || has_override)
-      ) {
-        column_indices <- if (length(cells)) cell_line_index else integer()
-      }
       row_indices <- seq_len(nrow(SE))
       SE[row_indices, column_indices]
     },
@@ -234,11 +230,19 @@ setMethod(
     molecular.data.cells = molecular.data.cells
   )
 
-  # NEW: keep the original MAE and its sampleMap on the new backend.
-  # The setter harmonizes the selected experiments with the existing map.
+  # Keep the original mapping for retained experiments. MAE drops
+  # zero-column experiments; handle an entirely empty result explicitly.
   if (is_longtable && is(profiles, "MultiAssayExperiment")) {
-    MultiAssayExperiment::experiments(profiles) <-
-      MultiAssayExperiment::ExperimentList(subset_profiles)
+    subset_profiles <- Filter(function(profile) ncol(profile) > 0L, subset_profiles)
+    if (length(subset_profiles)) {
+      MultiAssayExperiment::experiments(profiles) <-
+        MultiAssayExperiment::ExperimentList(subset_profiles)
+    } else {
+      profiles <- MultiAssayExperiment::MultiAssayExperiment(
+        colData = SummarizedExperiment::colData(profiles)[0L, , drop = FALSE],
+        metadata = S4Vectors::metadata(profiles)
+      )
+    }
     molecularProfilesSlot(object) <- profiles
   } else {
     molecularProfilesSlot(object) <- subset_profiles
@@ -321,6 +325,23 @@ setMethod(
     response_cells <- unique(SummarizedExperiment::colData(response)[[
       "sampleid"
     ]])
+
+    # Retained missing observations still reference public identifiers.
+    response_meta <- S4Vectors::metadata(response)
+    for (meta_name in intersect(
+      names(response_meta),
+      c("sensitivityInfo_NA", "sensitiivtyInfo_NA")
+    )) {
+      missing_info <- response_meta[[meta_name]]
+      response_drugs <- union(
+        response_drugs,
+        intersect(missing_info[["treatmentid"]], treatmentNames(object))
+      )
+      response_cells <- union(
+        response_cells,
+        intersect(missing_info[["sampleid"]], sampleNames(object))
+      )
+    }
 
     # Original list-based sensitivity paths (unchanged).
   } else if (
