@@ -12,7 +12,8 @@ intersectPSet(
   drugs,
   strictIntersect = FALSE,
   verbose = TRUE,
-  nthread = 1
+  nthread = 1,
+  idMaps = NULL
 )
 }
 \arguments{
@@ -37,6 +38,12 @@ and cell lines that have been tested on together?}
 
 \item{nthread}{\code{numeric} The number of cores to use to run intersection on
 concentrations}
+
+\item{idMaps}{Optional named list matching the names of \code{pSets}. Each
+entry contains named character vectors in \code{samples} and/or
+\code{treatments}: names are native PSet IDs and values are verified shared
+IDs. With maps, \code{cells} and \code{drugs} filter shared IDs. Returned PSets
+retain their native IDs. Only non-strict identifier matching is supported.}
 }
 \value{
 A \code{list} of pSets, contatining only the intersection
@@ -46,7 +53,15 @@ Given a list of PharmacoSets, the function will find the common drugs,
 and/or cell lines, and return PharmacoSets that contain data only pertaining
 to the common drugs, and/or cell lines. The mapping between dataset
 drug and cell names is done using annotations found in the
-PharmacoSet object's internal curation slot
+PharmacoSet object's public sample and treatment IDs unless explicit
+one-to-one identity maps are supplied.
+}
+\details{
+LongTable PSets support identifier intersections. Set
+\code{intersectOn = c("drugs", "cell.lines")} and leave
+\code{strictIntersect = FALSE} for matching by drug and cell identifiers.
+Strict experiment and concentration intersections are not supported for
+LongTable PSets.
 }
 \examples{
 data(GDSCsmall)
